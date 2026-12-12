@@ -84,7 +84,7 @@ GDAL_DRIVER_PATH=/path/to/plugin-build \
 - CMake 3.20 or later and a C++17 compiler
 - Ninja for the documented commands
 - `emuella-j2k-capi` built from exact revision
-  `2568f1c40c83a40f527c7ee8f1600af511e046d0`
+  `2d528c379924be88c2a639d1968bf96a240a6978`
 
 The Emuella ABI is pre-1.0. The CMake revision check is performed when
 `EmuellaJ2K_SOURCE_DIR` is supplied; callers providing only installed headers
