@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: emuella/emuella-j2k
-          ref: 2d528c379924be88c2a639d1968bf96a240a6978
+          ref: 3fbe27be1d0d0cc2aee1a0e9d680fc099dd9b1c5
           path: emuella-j2k
 
       - uses: dtolnay/rust-toolchain@1.99.0
