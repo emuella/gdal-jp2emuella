@@ -23,7 +23,8 @@ evidence; the codec owns sample, transform and codestream semantics.
 | Codec `b4c4cffa35cbdac0383c2c0fc46ebe8e729f3bfa`, current plugin candidate | Codec owner supplies genuine 9–15-bit grayscale encoding and RGB16 regional MCT. All authored grayscale9–16 and RGB16 plugin tests pass; the supplied real11 NITF journey passes. Retain the wider validated candidate. |
 
 The final consumed codec is merged revision
-`2568f1c40c83a40f527c7ee8f1600af511e046d0`; calibration checkpoints above remain
+`3fbe27be1d0d0cc2aee1a0e9d680fc099dd9b1c5`, which serves both decoder modes
+through its general Part 1 path; calibration checkpoints above remain
 historical observations. The consumed codec is rebuilt in release mode from exact clean source.
 The maintained GDAL fork is
 `1af54d99959f3b62ba10451a357a969075374663` (development version 3.14), with its
@@ -84,6 +85,12 @@ They do not count outer NITF I/O. Valid non-empty codec callback requests includ
 inspection and repeated preparation; GDAL identification and physical storage
 operations/cache misses are excluded.
 
+### Original calibration
+
+This table and the paragraph after it were recorded in legacy mode during the
+original calibration, with the codec's earlier regional decoder. The
+[consumed codec's figures](#consumed-codec) follow.
+
 | Stage (increment) | Logical reads | Requested bytes | Code-blocks | Tier-1 coefficients | Output samples |
 |---|---:|---:|---:|---:|---:|
 | Nested open | 84,687 | 731,915 | 0 | 0 | 0 |
@@ -101,6 +108,35 @@ comparison buffers. No full-image allocation was observed; the largest caller
 sample buffer and codec output correspond to one selected tile. This is one
 fixture/build measurement, not a universal process-memory bound.
 
+### Consumed codec
+
+The same journey at codec `3fbe27be1d0d0cc2aee1a0e9d680fc099dd9b1c5` passes in
+both modes with every assertion unchanged, and gives the same sample range and
+exact comparisons. The codec was built as the README describes, without its
+`parallel` feature.
+
+| Stage (increment) | Legacy reads | Legacy bytes | Indexed reads | Indexed bytes | Code-blocks | Tier-1 coefficients | Output samples |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Nested open | 52,935 | 604,907 | 52,935 | 604,907 | 0 | 0 | 0 |
+| First 32×32 region | 42,363 | 765,311 | 6 | 510,987 | 16 | 53,248 | 1,024 |
+| Repeated 32×32 region | 42,363 | 765,311 | 6 | 510,987 | 16 | 53,248 | 1,024 |
+| Complete selected 1024×1024 tile | 42,363 | 765,311 | 6 | 510,987 | 259 | 1,048,576 | 1,048,576 |
+
+A request reads the whole payload of each tile it touches, so a small region
+costs the same bytes as its complete tile. One small legacy read therefore
+requests 49,830 more bytes than in the original calibration, while the journey
+requests 2,900,840 bytes instead of 3,313,254.
+
+Retained codec workspace capacity is 4,346,167 bytes after the small reads and
+4,354,359 bytes after the tile, in both modes, against the test's 8,388,608-byte
+bound. It now includes one tile's coefficient plane of 1,048,576 samples. A
+codec built with `parallel` also keeps per-thread buffers, so its figure varies
+between runs: over 60 runs in each mode on a 32-thread host, the largest was
+7,785,346 bytes. Output capacity is unchanged. Maximum process RSS of one legacy
+run was 53,984 KiB. In a `parallel` build, a region crossing several tiles
+keeps storage for each tile decoded at the same time; this journey does not
+bound that case.
+
 To run this optional journey, set `JP2EMUELLA_TEST_NITF=ON` and
 `JP2EMUELLA_SATELLITE_NITF_FIXTURE=/absolute/path/to/source.NTF` alongside the
 normal exact codec and GDAL build settings when invoking `scripts/check.sh`.
@@ -114,10 +150,10 @@ Intermediate-precision RGB, other multispectral layouts and big-endian host
 execution remain unqualified. Neither this single real image nor authored
 samples prove universal satellite interoperability, independent decoder
 agreement, lossy preparation, physical storage behaviour or browser delivery.
-The real-source observations above used the legacy source-backed decoder. It
-still prepares each region and repeats source-header traversal, reflected by
-the identical first/repeat request costs. Those historical numbers do not
-measure the opt-in indexed mode described below. The broader viewer and
+The legacy source-backed decoder still prepares each region and repeats
+source-header traversal, reflected by its identical first/repeat request costs.
+The original calibration did not measure the opt-in indexed mode described
+below. The broader viewer and
 detection proof requires separate composed qualification.
 
 ## Opt-in persistent Part 1 source index
