@@ -87,7 +87,7 @@ operations/cache misses are excluded.
 
 ### Original calibration
 
-This table and the paragraph after it were recorded in legacy mode during the
+This table and the paragraph after it were recorded in the default mode during the
 original calibration, with the codec's earlier regional decoder. The
 [consumed codec's figures](#consumed-codec) follow.
 
@@ -115,7 +115,7 @@ both modes with every assertion unchanged, and gives the same sample range and
 exact comparisons. The codec was built as the README describes, without its
 `parallel` feature.
 
-| Stage (increment) | Legacy reads | Legacy bytes | Indexed reads | Indexed bytes | Code-blocks | Tier-1 coefficients | Output samples |
+| Stage (increment) | Default reads | Default bytes | Indexed reads | Indexed bytes | Code-blocks | Tier-1 coefficients | Output samples |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Nested open | 52,935 | 604,907 | 52,935 | 604,907 | 0 | 0 | 0 |
 | First 32×32 region | 42,363 | 765,311 | 6 | 510,987 | 16 | 53,248 | 1,024 |
@@ -123,16 +123,18 @@ exact comparisons. The codec was built as the README describes, without its
 | Complete selected 1024×1024 tile | 42,363 | 765,311 | 6 | 510,987 | 259 | 1,048,576 | 1,048,576 |
 
 A request reads the whole payload of each tile it touches, so a small region
-costs the same bytes as its complete tile. One small legacy read therefore
+costs the same bytes as its complete tile. One small default-mode read therefore
 requests 49,830 more bytes than in the original calibration, while the journey
 requests 2,900,840 bytes instead of 3,313,254.
 
 Retained codec workspace capacity is 4,346,167 bytes after the small reads and
 4,354,359 bytes after the tile, in both modes, against the test's 8,388,608-byte
-bound. It now includes one tile's coefficient plane of 1,048,576 samples. A
+bound. It now includes one tile's coefficient plane of 1,048,576 samples. In
+indexed mode the decoder also keeps the plan of each tile it has decoded, up to
+16 MiB in all; those plans are outside this figure and the test's bound. A
 codec built with `parallel` also keeps per-thread buffers, so its figure varies
 between runs: over 60 runs in each mode on a 32-thread host, the largest was
-7,785,346 bytes. Output capacity is unchanged. Maximum process RSS of one legacy
+7,785,346 bytes. Output capacity is unchanged. Maximum process RSS of one default-mode
 run was 53,984 KiB. In a `parallel` build, a region crossing several tiles
 keeps storage for each tile decoded at the same time; this journey does not
 bound that case.
@@ -150,8 +152,9 @@ Intermediate-precision RGB, other multispectral layouts and big-endian host
 execution remain unqualified. Neither this single real image nor authored
 samples prove universal satellite interoperability, independent decoder
 agreement, lossy preparation, physical storage behaviour or browser delivery.
-The legacy source-backed decoder still prepares each region and repeats
-source-header traversal, reflected by its identical first/repeat request costs.
+The default mode walks the source headers again for every request, which its
+42,363 logical reads per region show. Both modes read a touched tile's whole
+payload again for a repeated region, so first and repeated costs are identical.
 The original calibration did not measure the opt-in indexed mode described
 below. The broader viewer and
 detection proof requires separate composed qualification.
@@ -164,10 +167,16 @@ embedded NITF image. Although the C ABI constructor is lazy, plugin inspection
 constructs the retained index during GDAL open. Header I/O, retained allocation
 and construction failures occur then; later regional reads reuse the index.
 Explicit construction ceilings are 16 MiB of retained marker bytes, 65,536 markers and 65,536 tile parts. An
-unsupported profile or budget failure is an error without legacy fallback. Default opens
-keep the existing decoder and admission. The index avoids repeated
-whole-source header traversal; it does not cache decoded regions or eliminate
-selected packet reads and regional preparation. Retained marker bytes exclude
+unsupported profile or budget failure is an error, with no fallback to the
+default mode. Default opens use the codec's plain decoder, which walks the
+headers again for every request and has no index ceilings; both modes decode
+through the codec's general Part 1 path. The index avoids repeated
+whole-source header traversal. Each request still prepares its region and
+reads the complete tile-part payloads of every tile it touches, and no decoded
+region is cached. The indexed decoder keeps the plan of each tile it decodes
+for later requests with the same layers and components, so a repeated tile's
+packet headers are not parsed again. Kept plans total at most 16 MiB and are
+outside the retained workspace figure. Retained marker bytes exclude
 packet bodies, index descriptors, tile metadata and allocator overhead. The
 indexed scanner requires bounded nonzero `Psot` values and a validated complete
 tile-part sequence; packet decoding retains the codec's existing profile
@@ -186,7 +195,7 @@ The authored NITF test reads disjoint 7×5 regions at (1,1) and (35,35), then
 repeats the second region on one open dataset. Both outer NITF and direct
 embedded UInt16 samples must match the independent arithmetic oracle.
 Indexed callback requests and bytes for the second region must be lower than
-the same operation in legacy mode, and the repeat must retain that cost with
+the same operation in the default mode, and the repeat must retain that cost with
 one workspace. Changing the option after open must leave existing decoders in
 their original mode. A separate authored input adds valid COM segments beyond
 16 MiB: the default path must decode it, and the required path must reject it
@@ -203,8 +212,9 @@ EMUELLA_J2K_SOURCE_DIR=/path/to/emuella-j2k \
 ctest --test-dir build -R '^jp2emuella_nitf$' -V
 ```
 
-The source-index probe prints aggregate legacy/indexed callback costs. It
-uses only project-authored samples and creates no protected-image derivatives.
+The source-index probe prints aggregate default-mode (`legacy_*`) and indexed
+callback costs. It uses only project-authored samples and creates no
+protected-image derivatives.
 Real-scene indexed ingestion and browser delivery are not established by this
 adapter test.
 
