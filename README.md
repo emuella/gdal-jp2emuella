@@ -48,21 +48,29 @@ Set the GDAL configuration option `JP2EMUELLA_REQUIRE_SOURCE_INDEX=YES` before
 opening a dataset to require the codec's persistent Part 1 source index. This
 also reaches the nested plugin when the maintained GDAL fork opens an `IC=C8`
 NITF. The option is captured at open and applies for that dataset's lifetime.
-The default remains the legacy decoder with its existing format admission.
+By default the plugin uses the codec's plain decoder, which walks the
+codestream headers again for every inspection and decode and has no index
+ceilings. Both modes decode through the codec's general Part 1 path.
 
 The required mode uses explicit ceilings of 16 MiB of retained marker bytes,
 65,536 markers and 65,536 tile parts. The C ABI constructor is lazy, but the
 plugin inspects the decoder during GDAL open, constructing the index then and
 retaining it for later windows. Header I/O, retained allocation and construction
 failures therefore occur at open. Unsupported indexed profiles or exhausted
-index budgets produce an error; this mode never retries
-with the legacy decoder. The budgets do not bound total process memory or
-decoded sample buffers. Marker bytes omit packet bodies and exclude index
+index budgets produce an error; this mode never falls back
+to the plain decoder. The budgets do not bound total process memory, decoded
+sample buffers or the tile plans described below. Marker bytes omit packet bodies and exclude index
 descriptors, tile metadata and allocator overhead. The indexed scanner requires
 nonzero bounded `Psot` values and a complete validated tile-part sequence;
-construction alone does not establish packet decode support. Regional
-preparation and selected packet reads still occur for every decode; the index
-avoids repeated whole-source header walks.
+construction alone does not establish packet decode support. The index
+avoids repeated whole-source header walks, but every decode still prepares its
+region and reads the complete tile-part payloads of each tile it touches.
+The indexed decoder keeps the plan of each tile it decodes for later requests
+with the same layers and components, so a repeated tile's packet headers are
+not parsed again. Kept plans total at most 16 MiB, the least recently used
+going first; they are not part of the dataset workspace, and
+`PEAK_workspace_retained_heap_bytes` excludes them. Neither mode caches
+decoded samples.
 Per-region geometry and sequence bookkeeping can still scale with tile count.
 
 Callers requiring this behaviour must check that the registered `JP2Emuella`
@@ -191,17 +199,17 @@ collected by default.
 | Field | Meaning and scope |
 |---|---|
 | `SOURCE_READ_REQUESTS` | Valid, non-empty codec source callback requests, with the same inclusion and exclusion rules as `SOURCE_BYTES_REQUESTED`. This is a logical VSI request count, not a physical storage-operation count. |
-| `SOURCE_INDEX_REQUIRED` | `1` when the dataset selected the required-index decoder at open; `0` for legacy mode. Successful required-mode open has already constructed the index through decoder inspection. |
-| `SOURCE_INDEX_MAX_HEADER_BYTES`, `SOURCE_INDEX_MAX_MARKERS`, `SOURCE_INDEX_MAX_TILE_PARTS` | Required-mode construction ceilings: 16,777,216 bytes, 65,536 markers and 65,536 tile parts. All three are zero in legacy mode. These are not measurements of retained heap capacity. |
+| `SOURCE_INDEX_REQUIRED` | `1` when the dataset selected the required-index decoder at open; `0` for the default mode. Successful required-mode open has already constructed the index through decoder inspection. |
+| `SOURCE_INDEX_MAX_HEADER_BYTES`, `SOURCE_INDEX_MAX_MARKERS`, `SOURCE_INDEX_MAX_TILE_PARTS` | Required-mode construction ceilings: 16,777,216 bytes, 65,536 markers and 65,536 tile parts. All three are zero in the default mode. These are not measurements of retained heap capacity. |
 | `SOURCE_BYTES_REQUESTED` | Bytes requested by valid, non-empty codec source callbacks, including inspection during open and repeated reads; includes requests that subsequently fail VSI I/O. It excludes GDAL's initial identification reads and is not disk traffic or cache misses. |
-| `DECODE_COUNT`, `preparation_count` | Successful codec region calls and their preparations. Repeated windows prepare again; workspace reuse is not region-plan or decoded-image caching. |
+| `DECODE_COUNT`, `preparation_count` | Successful codec region calls and their preparations. Every call prepares its region again. In indexed mode a repeated tile reuses its kept tile plan; the default mode keeps none. Workspace reuse is not decoded-image caching. |
 | `WORKSPACE_CREATIONS` | Successful dataset workspace creations (normally zero before the first decode, then one). |
 | `code_blocks_decoded`, `tier1_coefficients`, `dwt_samples` | Accumulated codec code-block, Tier-1 coefficient and DWT work counters for successful decodes. |
 | `synthesis_coefficients_loaded`, `synthesis_horizontal_values`, `synthesis_vertical_values`, `synthesis_lifting_updates`, `synthesis_output_samples` | Accumulated codec synthesis work counts. These count actual codec operations; they are not elapsed time. |
 | `windowed_synthesis_component_tiles`, `full_synthesis_component_tiles` | Accumulated component-tile synthesis paths selected by the codec. |
 | `output_allocation_count`, `output_allocation_bytes` | Accumulated successful C ABI output-plane reservation requests and their logical requested bytes. Excludes descriptors, plans, workspace, plugin scatter, GDAL, allocator metadata and copies. |
 | `PEAK_output_capacity_bytes` | Largest combined output-plane capacity in bytes observed at a successful decode. |
-| `PEAK_workspace_retained_heap_bytes` | Largest codec-reported retained workspace heap capacity, including worker buffers. This is capacity, not all allocations or a process memory peak. |
+| `PEAK_workspace_retained_heap_bytes` | Largest codec-reported retained workspace heap capacity, including worker buffers. This is capacity, not all allocations or a process memory peak. It excludes the tile plans an indexed decoder keeps, up to 16 MiB. |
 | `PEAK_coefficient_capacity`, `PEAK_segment_capacity`, `PEAK_transform_capacity`, `PEAK_full_coefficient_plane_capacity`, `PEAK_full_transform_scratch_capacity` | Largest codec-reported workspace capacities; coefficient/transform capacities are sample slots and segment capacity is bytes. See the C header for exact buffer scope. |
 | `SCATTER_GROWTH_REQUESTS`, `PEAK_SCATTER_CAPACITY_BYTES` | Plugin scratch-plane growth requests and its retained byte capacity. Contiguous planar reads need no scatter plane. These exclude codec allocations. |
 
